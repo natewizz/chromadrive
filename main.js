@@ -36,14 +36,38 @@ let mode = "menu",
   shot,
   damageUntil = 0,
   pending;
+// Start audio synchronously from a user gesture, never gate gameplay on resume().
+function unlockAudio() {
+  if (muted) return;
+  try {
+    if (!audio || audio.state === "closed") {
+      const Context = window.AudioContext || window.webkitAudioContext;
+      if (!Context) return;
+      audio = new Context();
+      master = audio.createGain();
+      master.connect(audio.destination);
+    }
+    master.gain.value = 0.76;
+    if (audio.state !== "running") {
+      audio.resume().catch(() => {});
+      const pulse = audio.createBufferSource();
+      pulse.buffer = audio.createBuffer(1, 1, audio.sampleRate);
+      pulse.connect(master);
+      pulse.start();
+    }
+  } catch (error) {
+    console.warn("Audio unavailable; continuing without sound", error);
+  }
+}
 function tone(
   freq,
   duration,
   volume,
   type = "square",
-  time = audio.currentTime,
+  time = audio?.currentTime,
   end = freq,
 ) {
+  if (muted || audio?.state !== "running" || !master) return;
   const o = audio.createOscillator(),
     a = audio.createGain();
   o.type = type;
@@ -57,8 +81,11 @@ function tone(
   o.stop(time + duration);
 }
 function music() {
+  if (muted || audio?.state !== "running") return;
+  // Drop elapsed notes after interruptions instead of playing a backlog.
+  step = Math.max(step, Math.floor(beat * 2));
   while (step / 2 < beat + 0.3) {
-    const time = origin + (step * 30) / bpm[level];
+    const time = audio.currentTime + Math.max(0, ((step / 2 - beat) * 60) / bpm[level]);
     const bass =
       [110, 87.31, 130.81, 98][Math.floor(step / 8) % 4] *
       [1, 1.125, 1.25][level];
@@ -104,14 +131,9 @@ function show(state, title = "", subtitle = "", action = "") {
   $("#feedback").textContent = "";
 }
 function start() {
-  if (!audio) {
-    audio = new AudioContext();
-    master = audio.createGain();
-    master.connect(audio.destination);
-  }
-  master.gain.value = muted ? 0 : 0.76;
-  audio.resume();
+  unlockAudio();
   if (mode === "paused") {
+    origin = performance.now() - (beat * 60000) / bpm[level];
     show("play");
     return;
   }
@@ -123,13 +145,13 @@ function start() {
   }
   notes = chart(level);
   lane = streak = step = beat = 0;
-  origin = audio.currentTime + 0.1;
+  origin = performance.now() + 100;
   show("play");
   hud();
 }
 function pause() {
   if (mode === "play") {
-    audio.suspend();
+    if (audio?.state === "running") audio.suspend().catch(() => {});
     show("paused", "PAUSED", tracks[level], "RESUME");
   }
 }
@@ -230,11 +252,15 @@ $("#close").onclick = () => $("dialog").close();
 $("#sound").onclick = () => {
   muted = !muted;
   $("#sound").classList.toggle("off", muted);
-  if (master) master.gain.value = muted ? 0 : 0.76;
+  if (!muted) unlockAudio();
+  else if (master) master.gain.value = 0;
 };
+window.addEventListener("touchend", () => {
+  if (mode === "play" && audio?.state !== "running") unlockAudio();
+}, { passive: true });
 function frame(now) {
   if (mode === "play") {
-    beat = ((audio.currentTime - origin) * bpm[level]) / 60;
+    beat = ((now - origin) * bpm[level]) / 60000;
     music();
     while (lives && notes.length && beat > notes[0].beat) {
       notes.shift();
