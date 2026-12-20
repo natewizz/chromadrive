@@ -1,4 +1,6 @@
 import * as T from "three";
+import { stages, phaseAt, keys } from "./game.js";
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 export const colors = [
   "",
@@ -114,14 +116,14 @@ function resize(level) {
   });
   camera.updateProjectionMatrix();
   seed = 304 + level;
-  const accent = ["#ff398f", "#21f7dc", "#ff663e"][level];
+  const { accent, sky: skyColor } = stages[level];
   g.fillStyle = gradient(
     g,
     0,
     h * 0.55,
     "#050519",
     "#150d42",
-    "#4d1b85",
+    skyColor,
     accent,
   );
   g.fillRect(0, 0, w, h);
@@ -177,8 +179,27 @@ function resize(level) {
         dist = Math.abs(x / w - 0.5) * 2;
       const y =
         h * (0.56 + row * 0.026 - (0.07 + rand() * 0.19) * dist ** 0.75);
-      const edge = ["#ec5dff77", "#ad48ff99", "#387affaa"][row];
-      if (level === 1) {
+      const edge = [accent + "77", skyColor + "ee", accent + "99"][row];
+      if (level === 6 || level === 3) {
+        path(
+          g,
+          [
+            x - dx,
+            y + h * 0.24,
+            x,
+            y,
+            x + dx,
+            y + h * 0.24,
+            x + dx,
+            h,
+            x - dx,
+            h,
+          ],
+          ["#16274d", "#101133", "#080823"][row],
+          edge,
+          0.8,
+        );
+      } else if ([1, 4, 7].includes(level)) {
         g.fillStyle = "#101141";
         g.fillRect(x, y, dx, h);
         for (let j = y + 5; j < h * 0.6; j += 8)
@@ -252,10 +273,85 @@ function ship(x, y, t) {
   }
   p.restore();
 }
-export function draw(t, level, lane, notes, shot, damage) {
+function prism(p, t, beat, core, flash) {
+  const phase = phaseAt(beat),
+    c = flash
+      ? "#ffffff"
+      : core
+        ? colors[core.mask]
+        : ["#ff348e", "#27eeff", "#ff6941"][phase];
+  const size = Math.min(w * 0.2, h * 0.122),
+    y = h * 0.39 + Math.sin(t * 2) * size * 0.055;
+  p.save();
+  p.translate(w / 2, y);
+  p.scale(size, size);
+  glow(p, 0, 0, 1.8, c + "85");
+  for (const side of [-1, 1]) {
+    p.save();
+    p.scale(side, 1);
+    p.rotate(0.08 * Math.sin(t * 3));
+    for (let i = 0; i < phase + 2; i++) {
+      p.translate(0.15, 0.16);
+      path(
+        p,
+        [0.21, -0.32, 1.57, -0.74, 1.1, -0.08, 0.42, 0.31],
+        "#171332",
+        c,
+        0.018,
+      );
+      path(p, [0.32, -0.24, 1.42, -0.65, 0.92, -0.17], "#514080");
+      path(p, [0.74, -0.08, 1.32, -0.5, 1.03, -0.12], c);
+    }
+    p.restore();
+  }
+  path(
+    p,
+    [0, -0.86, 0.73, -0.19, 0.43, 0.42, 0, 0.88, -0.43, 0.42, -0.73, -0.19],
+    "#10082e",
+    c,
+    0.04,
+  );
+  for (let i = 0; i < 6; i++) {
+    p.save();
+    p.rotate((i * Math.PI) / 3 + t * 0.44);
+    path(p, [-0.2, -0.48, 0, -0.62, 0.2, -0.48, 0, -0.35], "#4b3289", c, 0.018);
+    p.restore();
+  }
+  glow(p, 0, 0, 0.7, c);
+  const r = core ? 0.38 : 0.17;
+  path(p, [0, -r, r, 0, 0, r, -r, 0], c, "#fff", 0.024);
+  p.restore();
+  return y;
+}
+export function draw(t, level, lane, notes, shot, damage, beat, flash) {
   if (w !== innerWidth || h !== innerHeight || theme !== level) resize(level);
   const p = ctx;
   p.drawImage(sky, 0, 0, w, h);
+  const stage = stages[level],
+    motion = !reducedMotion.matches;
+  const clock = beat ?? t * 1.7;
+  const pulse = motion ? (1 + Math.cos(clock * Math.PI * 2)) * 0.5 : 0;
+  const accent = stage.boss
+    ? ["#ff398f", "#38dfff", "#ff6333"][phaseAt(clock)]
+    : stage.accent;
+  if (motion) {
+    p.save();
+    p.globalAlpha = 0.14 + pulse * 0.09;
+    for (const side of [-1, 1]) {
+      const x = w * (0.5 + side * (0.24 + 0.14 * Math.sin(clock * 0.18)));
+      path(
+        p,
+        [w * 0.5, h * 0.55, x - w * 0.07, 0, x + w * 0.07, 0],
+        gradient(p, 0, h * 0.55, accent + "00", accent),
+      );
+    }
+    p.restore();
+  }
+  const core = notes.find((n) => n.core);
+  const coreY =
+    stage.boss && beat !== null
+      ? prism(p, motion ? t : 0, beat, core, flash)
+      : Y(0);
   p.fillStyle = gradient(
     p,
     Y(0),
@@ -268,7 +364,7 @@ export function draw(t, level, lane, notes, shot, damage) {
   p.fillRect(0, Y(0), w, h);
   for (let n = -22.5; n <= 22.5; n++) line(n, n, "#853ddc77", 1);
   for (let j = 0; j < 20; j++) {
-    const d = (((j + t * 2) % 20) / 20) ** 3;
+    const d = (((j + (motion ? clock * 1.2 : 0) + 20) % 20) / 20) ** 3;
     path(
       p,
       [0, Y(d), w, Y(d)],
@@ -283,57 +379,77 @@ export function draw(t, level, lane, notes, shot, damage) {
     "#0b0828aa",
   );
   for (const n of [-1.5, -0.5, 0.5, 1.5]) {
-    const c = Math.abs(n) > 1 ? "#ff29d4" : "#28c9ff";
+    const c = Math.abs(n) > 1 ? accent : "#28c9ff";
     p.shadowColor = c;
-    p.shadowBlur = 13;
+    p.shadowBlur = 10 + pulse * 8;
     line(n, n, c, 3);
     line(n, n, "#fbfaff", 0.85);
     p.shadowBlur = 0;
     if (Math.abs(n) > 1) line(n * 1.08, n * 1.08, c, 1.5);
   }
-  glow(p, w / 2, Y(0), w * 0.18, "#fd64eb65");
+  glow(
+    p,
+    w / 2,
+    Y(0),
+    Math.min(w * 0.32, h * 0.25) * (0.8 + pulse * 0.2),
+    accent + "65",
+  );
   pool.forEach((o) => (o.visible = false));
-  notes.forEach(({ lane, mask, d }, i) => {
-    const x = X(lane, d),
-      y = Y(d),
-      s = Math.min(road * 0.14, h * 0.102) * (0.19 + d),
-      c = colors[mask];
-    glow(p, x, y, s * 1.55, c + "91");
-    p.shadowBlur = 10;
-    p.shadowColor = c;
-    for (const k of [-0.18, 0, 0.18])
-      path(
-        p,
-        [
-          X(lane, Math.max(0, d - 0.24)) + k * s * 0.4,
-          Y(Math.max(0, d - 0.24)),
-          x + k * s,
-          y,
-        ],
-        null,
-        c + "99",
-        s * 0.046,
-      );
-    p.shadowBlur = 0;
-    gem(i, x, y, s, c, t);
-    if (mask & (mask - 1)) {
-      p.textAlign = "center";
-      p.font = "bold 14px sans-serif";
-      p.fillStyle = "white";
-      p.fillText(
-        ["", "", "", "A+S", "", "A+D", "S+D"][mask],
-        x,
-        y + s * 0.72 + 10,
-      );
-    }
-  });
+  notes
+    .filter((n) => !n.core)
+    .forEach(({ lane, mask, d }, i) => {
+      const x = X(lane, d),
+        y = Y(d),
+        s = Math.min(road * 0.14, h * 0.102) * (0.19 + d),
+        c = colors[mask];
+      glow(p, x, y, s * 1.55, c + "91");
+      p.shadowBlur = 10;
+      p.shadowColor = c;
+      for (const k of [-0.18, 0, 0.18])
+        path(
+          p,
+          [
+            X(lane, Math.max(0, d - 0.24)) + k * s * 0.4,
+            Y(Math.max(0, d - 0.24)),
+            x + k * s,
+            y,
+          ],
+          null,
+          c + "99",
+          s * 0.046,
+        );
+      p.shadowBlur = 0;
+      gem(i, x, y, s, c, t);
+      if (mask & (mask - 1)) {
+        p.textAlign = "center";
+        p.font = "bold 14px sans-serif";
+        p.fillStyle = "white";
+        p.fillText(keys[mask], x, y + s * 0.72 + 10);
+      }
+    });
   if (shot) {
     const { lane, mask, d } = shot;
     p.shadowBlur = 20;
     p.shadowColor = colors[mask];
-    path(p, [X(lane, 0.62), Y(0.62), X(lane, d), Y(d)], null, colors[mask], 8);
+    const x = X(lane, d),
+      y = shot.core ? coreY : Y(d);
+    path(p, [X(lane, 0.62), Y(0.62), x, y], null, colors[mask], 8);
     p.shadowBlur = 0;
-    glow(p, X(lane, d), Y(d), 65, colors[mask]);
+    glow(p, x, y, 65, colors[mask]);
+    if (motion && shot.hit) {
+      const r = 8 + Math.max(0, 155 - shot.until + performance.now()) * 0.35;
+      for (let i = 0; i < 12; i++) {
+        const dx = Math.cos((i * Math.PI) / 6) * r,
+          dy = Math.sin((i * Math.PI) / 6) * r;
+        path(
+          p,
+          [x + dx * 0.6, y + dy * 0.6, x + dx, y + dy],
+          null,
+          colors[mask],
+          2,
+        );
+      }
+    }
   }
   ship(X(lane, 0.62), Y(0.62), t);
   if (damage) {

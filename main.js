@@ -2,7 +2,26 @@ import "@fontsource/orbitron/900.css";
 import "@fontsource/orbitron/800.css";
 import "@fontsource/space-grotesk/600.css";
 import "./style.css";
-import { chart, award, target, bpm, tracks, travel } from "./game.js";
+import {
+  chart,
+  award,
+  target,
+  bpm,
+  tracks,
+  stages,
+  depth,
+  visibleAt,
+  keys,
+  phaseAt,
+  phaseFailed,
+  coreHits,
+} from "./game.js";
+let checkpoint = 0,
+  hits = 0,
+  repairs = 0,
+  coreFlash = 0,
+  stageHits = 0,
+  totalNotes = 0;
 import { draw, colors } from "./scene.js";
 
 const $ = (id) => document.querySelector(id);
@@ -85,21 +104,56 @@ function music() {
   // Drop elapsed notes after interruptions instead of playing a backlog.
   step = Math.max(step, Math.floor(beat * 2));
   while (step / 2 < beat + 0.3) {
-    const time = audio.currentTime + Math.max(0, ((step / 2 - beat) * 60) / bpm[level]);
-    const bass =
-      [110, 87.31, 130.81, 98][Math.floor(step / 8) % 4] *
-      [1, 1.125, 1.25][level];
-    if (step % 2 === 0) {
-      tone(145, 0.22, 0.25, "sine", time, 40);
-      tone(bass, 0.27, 0.09, "triangle", time);
-    } else tone(4300, 0.046, 0.014, "square", time, 1800);
-    tone(
-      bass * [2, 3, 4, 3, 6, 4, 3, 4][step % 8],
-      0.16,
-      0.027,
-      "square",
-      time,
-    );
+    const time =
+      audio.currentTime + Math.max(0, ((step / 2 - beat) * 60) / bpm[level]);
+    const s = stages[level],
+      bar = Math.floor(step / 32),
+      tick = step % 8;
+    const phase = s.boss ? phaseAt(step / 2) : 0;
+    const root =
+      s.root * 2 ** ((s.chords[Math.floor(step / 8) % 4] + phase * 2) / 12);
+    const seconds = 60 / s.bpm;
+    const bridge = !s.boss && bar === 4;
+    if (!bridge && (step % 2 === 0 || (phase === 2 && tick === 7))) {
+      tone(158, 0.22, 0.24, "sine", time, 40);
+      tone(
+        root * (tick === 6 ? 2 : 1),
+        seconds * 0.78,
+        0.105,
+        "triangle",
+        time,
+      );
+    }
+    if (tick === 2 || tick === 6) tone(340, 0.11, 0.045, "sawtooth", time, 58);
+    if (step % 2 && !bridge) tone(4800, 0.052, 0.016, "square", time, 1500);
+    if (tick === 0) {
+      for (const interval of [0, 3, 7])
+        tone(
+          root * 2 ** (1 + interval / 12),
+          seconds * 3.9,
+          0.036,
+          "sine",
+          time,
+        );
+    }
+    const lead = s.melody[(tick + (bar % 3) * 2) % 8];
+    const wave = ["triangle", "square", "sawtooth", "sine"][level % 4];
+    if (!bridge || tick % 2 === 0)
+      tone(
+        root * 2 ** (1 + lead / 12),
+        seconds * (bridge ? 1.8 : 0.64),
+        wave === "sine" ? 0.075 : 0.038,
+        wave,
+        time,
+      );
+    if ((bar >= 6 || phase > 0) && tick % 2)
+      tone(
+        root * 2 ** (2 + lead / 12),
+        0.12,
+        0.021,
+        "triangle",
+        time + seconds * 0.25,
+      );
     step++;
   }
 }
@@ -113,7 +167,28 @@ function hud() {
   }
   $("#points").textContent = pad(score);
   $("#lives").textContent = "♥".repeat(lives) + "♡".repeat(3 - lives);
-  $("#stage").textContent = `0${level + 1} / ${tracks[level].toUpperCase()}`;
+  $("#track").textContent =
+    `${String(level + 1).padStart(2, "0")} / ${tracks[level].toUpperCase()}`;
+  $("#stage").style.setProperty("--accent", stages[level].accent);
+  $("#repair").textContent = lives < 3 ? `REPAIR ${repairs}/10` : "";
+}
+let lastCue = "";
+function progress() {
+  const s = stages[level],
+    phase = phaseAt(beat);
+  const core = notes.find((n) => n.core && visibleAt(n, beat));
+  const remaining = (phase + 1) * coreHits - hits;
+  const cue = core
+    ? `CENTER · ${keys[core.mask]} / ${remaining ? "FIRE AT CORE" : "BONUS"}`
+    : s.boss
+      ? `PHASE ${phase + 1}/3 · ${remaining ? `CORE ${remaining} HP` : "SURVIVE"}`
+      : `${s.bpm} BPM  ·  ${Math.ceil(((s.beats - beat) * 60) / s.bpm)}s`;
+  if (cue !== lastCue) {
+    $("#cue").textContent = cue;
+    lastCue = cue;
+  }
+  $("#meter").style.transform =
+    `scaleX(${s.boss ? 1 - hits / (coreHits * 3) : Math.max(0, beat / s.beats)})`;
 }
 function show(state, title = "", subtitle = "", action = "") {
   mode = state;
@@ -137,13 +212,17 @@ function start() {
     show("play");
     return;
   }
-  if (mode === "next") level++;
-  else {
-    level = 0;
-    score = 0;
-    lives = 3;
+  if (mode === "next") {
+    level++;
+    checkpoint = score;
+  } else if (mode !== "retry") {
+    level = checkpoint = 0;
   }
+  score = checkpoint;
+  lives = 3;
+  hits = repairs = stageHits = coreFlash = 0;
   notes = chart(level);
+  totalNotes = notes.length;
   lane = streak = step = beat = 0;
   origin = performance.now() + 100;
   show("play");
@@ -156,12 +235,42 @@ function pause() {
   }
 }
 function finish() {
-  const next = lives && level < 2;
+  const failed = !lives || phaseFailed(stages[level], beat, hits);
+  const next = stages[level + 1];
+  const summary = `${stageHits}/${totalNotes - notes.length} hits · Score ${pad(score)}`;
+  if (failed) {
+    show(
+      "retry",
+      lives ? "CORE ESCAPED" : "SHIP DOWN",
+      `${summary}<br>Retry ${tracks[level]} with three hearts`,
+      "RETRY STAGE",
+    );
+    return;
+  }
+  [0, 4, 7, 12].forEach((key, i) =>
+    tone(
+      330 * 2 ** (key / 12),
+      0.4,
+      0.085,
+      "triangle",
+      (audio?.currentTime ?? 0) + i * 0.12,
+    ),
+  );
+  const hint =
+    level === 0
+      ? "Green = A+D"
+      : level === 1
+        ? "Orange = A+S · Violet = S+D"
+        : next?.boss
+          ? "Shoot the center core 3 times per phase"
+          : `${next?.bpm} BPM`;
   show(
     next ? "next" : "over",
-    !lives ? "GAME OVER" : next ? "TRACK CLEAR" : "DRIVE COMPLETE",
-    `Score ${pad(score)}${next ? " · " + tracks[level + 1] + (level ? " · All mixes" : " · Green = A + D") : ""}`,
-    next ? "NEXT TRACK" : "PLAY AGAIN",
+    next ? "STAGE CLEAR" : "PRISM DESTROYED",
+    next
+      ? `${summary}<br>Next: ${next.name} · ${hint}`
+      : `All 10 stages clear<br>${summary}`,
+    next?.boss ? "FACE BOSS" : next ? "NEXT STAGE" : "PLAY AGAIN",
   );
 }
 let feedbackUntil = 0;
@@ -170,7 +279,6 @@ function feedback(text, c) {
   $("#feedback").style.color = c;
   feedbackUntil = performance.now() + 550;
 }
-const depth = (n) => 0.62 * (1 - (n.beat - beat) / travel) ** 1.55;
 function fire(mask) {
   const n = target(notes, lane, beat),
     now = performance.now();
@@ -183,7 +291,13 @@ function fire(mask) {
     }
   }
   pending = null;
-  shot = { lane, mask, d: n ? depth(n) : 0, until: now + 115 };
+  shot = {
+    lane,
+    mask,
+    core: n?.core,
+    d: n && !n.core ? depth(n, beat) : 0,
+    until: now + 155,
+  };
   if (!n || n.mask !== mask) {
     streak = 0;
     tone(160, 0.12, 0.06, "sawtooth", undefined, 60);
@@ -191,10 +305,22 @@ function fire(mask) {
   }
   const points = award(n, beat, streak++);
   score += points;
+  stageHits++;
+  shot.hit = true;
+  if (n.core) {
+    hits = Math.min(hits + 1, (phaseAt(beat) + 1) * coreHits);
+    coreFlash = now + 280;
+    tone(240, 0.35, 0.16, "sawtooth", undefined, 42);
+  }
+  const repaired = lives < 3 && ++repairs === 10;
+  if (repaired) {
+    lives++;
+    repairs = 0;
+  }
   notes.splice(notes.indexOf(n), 1);
   hud();
   feedback(
-    `${n.beat - beat <= 0.45 ? "PERFECT" : "HIT"} +${points}  ×${streak}`,
+    `${repaired ? "REPAIRED" : n.core ? "CORE HIT" : n.beat - beat <= 0.45 ? "PERFECT" : "HIT"} +${points}  ×${streak}`,
     colors[mask],
   );
   tone(380 + mask * 60, 0.19, 0.09, "square", undefined, 1100);
@@ -255,15 +381,20 @@ $("#sound").onclick = () => {
   if (!muted) unlockAudio();
   else if (master) master.gain.value = 0;
 };
-window.addEventListener("touchend", () => {
-  if (mode === "play" && audio?.state !== "running") unlockAudio();
-}, { passive: true });
+window.addEventListener(
+  "touchend",
+  () => {
+    if (mode === "play" && audio?.state !== "running") unlockAudio();
+  },
+  { passive: true },
+);
 function frame(now) {
   if (mode === "play") {
     beat = ((now - origin) * bpm[level]) / 60000;
     music();
     while (lives && notes.length && beat > notes[0].beat) {
-      notes.shift();
+      const missed = notes.shift();
+      if (missed.core) continue;
       lives--;
       streak = 0;
       damageUntil = now + 170;
@@ -271,14 +402,21 @@ function frame(now) {
       feedback("MISS", "#ff496c");
       tone(170, 0.32, 0.12, "sawtooth", undefined, 36);
     }
-    if (!lives || (!notes.length && beat >= 66)) finish();
+    progress();
+    if (
+      !lives ||
+      phaseFailed(stages[level], beat, hits) ||
+      beat >= stages[level].beats ||
+      hits === 3 * coreHits
+    )
+      finish();
   }
   if (now > feedbackUntil) $("#feedback").textContent = "";
   const visible =
     mode === "play" || mode === "paused"
       ? notes
-          .filter((n) => n.beat <= beat + travel)
-          .map((n) => ({ ...n, d: depth(n) }))
+          .filter((n) => visibleAt(n, beat))
+          .map((n) => ({ ...n, d: depth(n, beat) }))
       : [
           { lane: -1, mask: 1, d: 0.54 },
           { lane: 1, mask: 4, d: 0.47 },
@@ -292,6 +430,8 @@ function frame(now) {
     visible,
     shot?.until > now ? shot : null,
     now < damageUntil,
+    mode === "play" || mode === "paused" ? beat : null,
+    coreFlash > now,
   );
   requestAnimationFrame(frame);
 }

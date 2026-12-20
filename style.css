@@ -134,6 +134,68 @@ header button {
   letter-spacing: 2px;
   color: #78faff;
 }
+#stage {
+  width: min(245px, 58vw);
+  white-space: nowrap;
+  color: white;
+  text-shadow: 0 1px 5px #07021a;
+}
+.rail {
+  height: 4px;
+  background: #ffffff24;
+  margin: 7px 0;
+  overflow: hidden;
+  border-radius: 4px;
+}
+#meter {
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+}
+#cue,
+#repair {
+  font: 600 12px "Space Grotesk";
+  letter-spacing: 1px;
+  color: #bcfaff;
+}
+#repair {
+  color: #ffafbf;
+}
+#message span {
+  max-width: 90vw;
+  white-space: normal;
+}
+body:has(#stage:not([hidden])) #feedback {
+  top: max(17%, 115px);
+}
+@media (max-width: 720px) {
+  body:has(#stage:not([hidden])) #feedback {
+    top: calc(135px + 4vh);
+    font-size: 13px;
+  }
+}
+@media (max-height: 560px) {
+  body:has(#stage:not([hidden])) #feedback {
+    top: 80px;
+    font-size: 12px;
+  }
+  #stage {
+    font-size: 10px;
+  }
+  #cue,
+  #repair {
+    font-size: 10px;
+  }
+}
+@media (max-width: 600px) and (max-height: 560px) {
+  body:has(#stage:not([hidden])) #best {
+    visibility: hidden;
+  }
+  #stage {
+    left: 25%;
+    width: 45vw;
+  }
+}
 #logo,
 #launch,
 #message,

@@ -20,7 +20,12 @@
         </svg>
         <div>BEST SCORE<strong id="record">000000</strong></div>
       </div>
-      <div id="stage" hidden></div>
+      <div id="stage" hidden>
+        <div id="track"></div>
+        <div class="rail"><div id="meter"></div></div>
+        <div id="cue"></div>
+        <div id="repair"></div>
+      </div>
       <div id="hud" hidden>
         <strong id="points"></strong>
         <div id="lives"></div>
@@ -71,7 +76,14 @@
         speed up and unlock mixes. Tap both keys together:
       </p>
       <div id="mix"></div>
-      <p>Space pauses or resumes.</p>
+      <p>
+        Ten hits repair a heart. Each stage starts with three hearts and a score
+        checkpoint. Space pauses or resumes.
+      </p>
+      <p>
+        Boss: after each volley, move to the center and fire the core’s color.
+        Land three core hits in five openings per phase.
+      </p>
     </dialog>
     <script type="module" src="/main.js"></script>
   </body>
