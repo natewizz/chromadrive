@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#080520" />
+    <title>Chroma Drive — Rhythm Shooter</title>
+  </head>
+  <body>
+    <canvas id="world"></canvas><canvas id="gems"></canvas>
+    <header>
+      <div id="best">
+        <svg viewBox="0 0 24 24">
+          <path
+            d="M6 3h12v5q0 7-6 7T6 8ZM6 5H2q0 7 6 7m10-7h4q0 7-6 7m-4 3v5m-5 1h10"
+          />
+        </svg>
+        <div>BEST SCORE<strong id="record">000000</strong></div>
+      </div>
+      <div id="stage" hidden></div>
+      <div id="hud" hidden>
+        <strong id="points"></strong>
+        <div id="lives"></div>
+      </div>
+      <button id="help"><b>?</b> <span>How to play</span></button
+      ><button id="sound" aria-label="Toggle sound">
+        <svg viewBox="0 0 24 24">
+          <path d="M3 9h4l5-5v16l-5-5H3ZM16 8q4 4 0 8m3-11q7 7 0 14" />
+        </svg></button
+      ><button id="pause" hidden aria-label="Pause">Ⅱ</button>
+    </header>
+    <main>
+      <div id="logo">
+        <h1>CHROMA<br /><em>DRIVE</em></h1>
+        <div class="tag">RHYTHM SHOOTER</div>
+      </div>
+      <div id="message" hidden></div>
+      <div id="feedback"></div>
+      <div id="launch">
+        <button id="start"><i></i><span>START GAME</span></button
+        ><small>OR PRESS <b>SPACE</b></small>
+      </div>
+    </main>
+    <footer>
+      <section>
+        <label>FIRE</label><button data-key="a">A</button
+        ><button data-key="s">S</button><button data-key="d">D</button>
+      </section>
+      <div class="divider"></div>
+      <section>
+        <label>MOVE</label><button data-key="ArrowLeft">←</button
+        ><button data-key="ArrowRight">→</button>
+      </section>
+    </footer>
+    <dialog>
+      <button id="close" aria-label="Close">×</button>
+      <h2>HOW TO PLAY</h2>
+      <p>
+        Move with ← →. Shoot the nearest bolt in your lane before it hits your
+        ship. Each miss costs one heart.
+      </p>
+      <p>
+        Fire with <b>A</b> yellow, <b>S</b> red, or <b>D</b> blue. On
+        touchscreens, tap the controls below.
+      </p>
+      <p>
+        Time shots just before impact for a perfect hit. Clear each track to
+        speed up and unlock mixes. Tap both keys together:
+      </p>
+      <div id="mix"></div>
+      <p>Space pauses or resumes.</p>
+    </dialog>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>
